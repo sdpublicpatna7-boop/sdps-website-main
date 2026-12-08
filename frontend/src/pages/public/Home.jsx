@@ -5,7 +5,7 @@ import {
   GraduationCap, Sparkles, Building2, ShieldCheck, Heart, Trophy,
   Calendar, Newspaper, ArrowRight, Play, Star, Smartphone, Award, Users
 } from "lucide-react";
-import api, { parseImageTransform } from "../../lib/api";
+import api, { parseImageTransform, getBackendUrl } from "../../lib/api";
 import SEO from "../../components/layout/SEO";
 import NoticeBoard from "../../components/home/NoticeBoard";
 
@@ -607,7 +607,7 @@ export default function Home() {
             className="relative p-3 bg-white/40 border border-white/60 backdrop-blur-sm rounded-[3rem] shadow-2xl"
           >
             <div className="rounded-[2.5rem] overflow-hidden bg-white shadow-sm p-2">
-              <img src={preschoolBanner.startsWith("http") ? preschoolBanner : `${process.env.REACT_APP_BACKEND_URL || ''}${preschoolBanner}`} alt="Pre-School"
+              <img src={preschoolBanner.startsWith("http") ? preschoolBanner : `${getBackendUrl().replace(/\/+$/, "")}${preschoolBanner.startsWith("/") ? preschoolBanner : "/" + preschoolBanner}`} alt="Pre-School"
                 style={preschoolStyle}
                 className="w-full object-contain max-h-[450px] rounded-[2rem]"
                 loading="lazy"

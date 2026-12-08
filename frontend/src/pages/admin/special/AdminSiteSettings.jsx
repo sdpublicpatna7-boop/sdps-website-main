@@ -15,7 +15,12 @@ export function AdminSiteSettings() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.put("/admin/site-settings", data);
+      const res = await api.put("/admin/site-settings", data);
+      const updated = res.data || data;
+      setData(updated);
+      try {
+        localStorage.setItem("sdps_site_settings", JSON.stringify(updated));
+      } catch {}
       toast.success("Saved");
     } catch {
       toast.error("Failed");

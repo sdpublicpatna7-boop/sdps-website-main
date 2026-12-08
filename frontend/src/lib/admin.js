@@ -19,8 +19,12 @@ export async function uploadImage(file, sub_dir = "gallery", isPublic = false) {
   const fd = new FormData();
   fd.append("sub_dir", sub_dir);
   fd.append("file", file);
-  const token = localStorage.getItem("admin_token") || localStorage.getItem("token");
-  const endpoint = (!token || isPublic) ? "/public-upload-file" : "/admin/upload-image";
+  const hasAdminSession =
+    typeof window !== "undefined" &&
+    (localStorage.getItem("sdps_admin_session") === "1" ||
+      localStorage.getItem("admin_token") ||
+      localStorage.getItem("token"));
+  const endpoint = (!hasAdminSession || isPublic) ? "/public-upload-file" : "/admin/upload-image";
   const r = await api.post(endpoint, fd, { headers: { "Content-Type": "multipart/form-data" } });
   return r.data;
 }
@@ -30,8 +34,12 @@ export async function uploadFile(file, sub_dir = "misc", max_mb = 5, isPublic = 
   fd.append("sub_dir", sub_dir);
   fd.append("max_mb", String(max_mb));
   fd.append("file", file);
-  const token = localStorage.getItem("admin_token") || localStorage.getItem("token");
-  const endpoint = (!token || isPublic) ? "/public-upload-file" : "/admin/upload-file";
+  const hasAdminSession =
+    typeof window !== "undefined" &&
+    (localStorage.getItem("sdps_admin_session") === "1" ||
+      localStorage.getItem("admin_token") ||
+      localStorage.getItem("token"));
+  const endpoint = (!hasAdminSession || isPublic) ? "/public-upload-file" : "/admin/upload-file";
   const r = await api.post(endpoint, fd, { headers: { "Content-Type": "multipart/form-data" } });
   return r.data;
 }

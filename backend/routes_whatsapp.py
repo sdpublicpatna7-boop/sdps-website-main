@@ -129,6 +129,48 @@ def _digits_only(val: str) -> str:
     return re.sub(r"\D", "", str(val or ""))
 
 
+def _clean_phone_cell(val) -> Optional[str]:
+    """
+    Robust phone number cleaner for contacts from Excel or CSV.
+    Strips scientific notation, decimal float suffixes (.0), country codes (+91, 91),
+    and validates standard 10 to 15 digit mobile numbers.
+    """
+    if val is None or pd.isna(val):
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in ("nan", "none", "null"):
+        return None
+    # Handle scientific notation like 9.95519E+09
+    if "e" in s.lower():
+        try:
+            s = str(int(float(s)))
+        except Exception:
+            pass
+    # Strip decimal part if float like 9955190262.0 or 9955190262.00
+    if "." in s:
+        parts = s.split(".")
+        if len(parts) == 2 and parts[1] in ("0", "00"):
+            s = parts[0]
+    # Remove all non-digits
+    digits = re.sub(r"\D", "", s)
+    if not digits:
+        return None
+    # Indian phone number normalization:
+    # 0XXXXXXXXXX -> XXXXXXXXXX
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    # 91XXXXXXXXXX -> XXXXXXXXXX
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    # Standard 10-digit number
+    if len(digits) == 10:
+        return digits
+    # Or valid international number between 10 and 15 digits
+    if 10 <= len(digits) <= 15:
+        return digits
+    return None
+
+
 def _to_float(val) -> Optional[float]:
     """Parse a balance cell like '2,500.00' / '₹1200' / '-' into a float."""
     if val is None:
@@ -421,7 +463,207 @@ async def wa_send_test(
         raise HTTPException(status_code=502, detail=str(e))
 
 
-# ── Bulk campaign ──────────────────────────────────────────────────────────────
+# ── Bulk campaign & Contact Excel/CSV parsing ─────────────────────────────────
+
+def _parse_contacts_file_full(
+    content: bytes,
+    filename: str,
+    phone_col: Optional[str] = None,
+    name_col: Optional[str] = None,
+) -> dict:
+    """
+    Parse an Excel (.xlsx, .xls) or CSV contacts file, auto-detecting or using
+    the provided phone and name column headers. Cleans phone numbers, removes
+    duplicates, and returns a detailed summary with preview rows.
+    """
+    try:
+        if filename.lower().endswith(".csv"):
+            try:
+                text = content.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = content.decode("latin-1")
+            df = pd.read_csv(io.StringIO(text), dtype=str)
+        else:
+            df = pd.read_excel(io.BytesIO(content), dtype=str)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not read spreadsheet file: {e}")
+
+    if df.empty:
+        return {
+            "filename": filename,
+            "columns": [],
+            "detected_phone_col": None,
+            "detected_name_col": None,
+            "total_rows": 0,
+            "valid_count": 0,
+            "unique_count": 0,
+            "duplicate_count": 0,
+            "invalid_count": 0,
+            "preview": [],
+            "contacts": []
+        }
+
+    # Handle potential title / banner row in row 0 (e.g. Unnamed columns)
+    unnamed = [c for c in df.columns if str(c).startswith("Unnamed:")]
+    if len(unnamed) >= len(df.columns) * 0.5 and len(df) > 0:
+        first_row = df.iloc[0].tolist()
+        non_empty = [c for c in first_row if pd.notna(c) and str(c).strip()]
+        if len(non_empty) >= 2:
+            df.columns = [str(c).strip() if pd.notna(c) else f"Col_{i+1}" for i, c in enumerate(first_row)]
+            df = df.iloc[1:].reset_index(drop=True)
+
+    raw_columns = [str(c).strip() for c in df.columns]
+    headers_lower = [c.lower() for c in raw_columns]
+
+    def find_column_idx(requested_name: Optional[str], candidates: List[str]) -> Optional[int]:
+        if requested_name:
+            req_clean = requested_name.strip().lower()
+            for i, h in enumerate(headers_lower):
+                if h == req_clean:
+                    return i
+            for i, h in enumerate(headers_lower):
+                if req_clean in h:
+                    return i
+
+        # Exact match candidates
+        for cand in candidates:
+            cand_norm = cand.replace("_", " ").strip()
+            for i, h in enumerate(headers_lower):
+                h_norm = h.replace("_", " ").strip()
+                if h_norm == cand_norm:
+                    return i
+
+        # Partial match candidates
+        for cand in candidates:
+            cand_norm = cand.replace("_", " ").strip()
+            for i, h in enumerate(headers_lower):
+                h_norm = h.replace("_", " ").strip()
+                if cand_norm in h_norm:
+                    if cand_norm == "name" and any(k in h_norm for k in ("father", "mother", "parent", "guardian", "school")):
+                        continue
+                    return i
+        return None
+
+    p_idx = find_column_idx(phone_col, [
+        "phone", "mobile", "contact", "whatsapp", "contact no", "mobile no",
+        "phone number", "mobile number", "contact number", "parent mobile",
+        "father mobile", "cell", "tel", "wa", "whatsapp number", "phone_no", "contact_no"
+    ])
+    n_idx = find_column_idx(name_col, [
+        "name", "student name", "student_name", "candidate name", "full name",
+        "contact name", "customer name", "parent name", "father name", "person name"
+    ])
+
+    # Fallback heuristic: If no phone column detected by header name, test columns by content
+    if p_idx is None:
+        sample_rows = df.head(20)
+        best_match_idx = None
+        best_match_ratio = 0.0
+        for ci in range(len(raw_columns)):
+            valid_in_col = 0
+            total_tested = 0
+            for val in sample_rows.iloc[:, ci]:
+                if pd.notna(val) and str(val).strip():
+                    total_tested += 1
+                    digits = re.sub(r"\D", "", str(val))
+                    if 10 <= len(digits) <= 15:
+                        valid_in_col += 1
+            if total_tested > 0:
+                ratio = valid_in_col / total_tested
+                if ratio > best_match_ratio and ratio >= 0.5:
+                    best_match_ratio = ratio
+                    best_match_idx = ci
+        if best_match_idx is not None:
+            p_idx = best_match_idx
+
+    detected_phone_header = raw_columns[p_idx] if p_idx is not None else None
+    detected_name_header = raw_columns[n_idx] if n_idx is not None else None
+
+    valid_contacts = []
+    seen_phones = set()
+    preview = []
+    invalid_count = 0
+    duplicate_count = 0
+
+    for row_idx in range(len(df)):
+        row = df.iloc[row_idx].tolist()
+
+        def get_cell(ci):
+            if ci is None or ci >= len(row):
+                return ""
+            v = row[ci]
+            return "" if pd.isna(v) or v is None else str(v).strip()
+
+        # Skip completely blank rows
+        if not any(pd.notna(c) and str(c).strip() for c in row):
+            continue
+
+        name_val = get_cell(n_idx) if n_idx is not None else ""
+        raw_phone = get_cell(p_idx) if p_idx is not None else ""
+
+        if not raw_phone:
+            invalid_count += 1
+            continue
+
+        clean_phone = _clean_phone_cell(raw_phone)
+        if not clean_phone:
+            invalid_count += 1
+            continue
+
+        is_dup = clean_phone in seen_phones
+        seen_phones.add(clean_phone)
+
+        if is_dup:
+            duplicate_count += 1
+        else:
+            valid_contacts.append({"phone": clean_phone, "name": name_val})
+
+        if len(preview) < 10:
+            preview.append({
+                "phone": clean_phone,
+                "name": name_val,
+                "raw_phone": raw_phone,
+                "row": row_idx + 2,
+                "is_duplicate": is_dup
+            })
+
+    return {
+        "filename": filename,
+        "columns": raw_columns,
+        "detected_phone_col": detected_phone_header,
+        "detected_name_col": detected_name_header,
+        "total_rows": len(df),
+        "valid_count": len(valid_contacts) + duplicate_count,
+        "unique_count": len(valid_contacts),
+        "duplicate_count": duplicate_count,
+        "invalid_count": invalid_count,
+        "preview": preview,
+        "contacts": valid_contacts
+    }
+
+
+@wa_router.post("/parse-contacts")
+@limiter.limit("30/minute")
+async def wa_parse_contacts(
+    request: Request,
+    file: UploadFile = File(...),
+    phone_col: Optional[str] = Form(None),
+    name_col: Optional[str] = Form(None),
+    admin: TokenData = Depends(get_superadmin),
+):
+    """
+    Parse an Excel (.xlsx, .xls) or CSV file of contacts.
+    Returns detected columns, row counts, valid vs invalid phone numbers,
+    and a preview of the first 10 contacts.
+    """
+    raw = await file.read()
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Contacts file must be ≤ 10MB")
+    filename = file.filename or "contacts.xlsx"
+    parsed = _parse_contacts_file_full(raw, filename, phone_col=phone_col, name_col=name_col)
+    # Exclude full contact array from preview response for performance
+    return {k: v for k, v in parsed.items() if k != "contacts"}
+
 
 @wa_router.post("/send-bulk")
 @limiter.limit("5/minute")
@@ -430,37 +672,41 @@ async def wa_send_bulk(
     message: str = Form(...),
     numbers: str = Form(""),
     contacts_csv: Optional[UploadFile] = File(None),
+    contacts_file: Optional[UploadFile] = File(None),
+    phone_col: Optional[str] = Form(None),
+    name_col: Optional[str] = Form(None),
     attachment: Optional[UploadFile] = File(None),
     admin: TokenData = Depends(get_superadmin),
 ):
     """
     Launch a bulk WhatsApp campaign.
 
-    Provide recipients either as `numbers` (comma/space/newline separated) or a
-    `contacts_csv` file with a `phone` column (optional `name`). Sends are paced
-    by the Node service with a delay between messages to reduce ban risk.
+    Provide recipients either as `numbers` (comma/space/newline separated) or an
+    uploaded spreadsheet (`contacts_file` / `contacts_csv` as .xlsx, .xls, .csv).
+    Sends are paced by the Node service with a delay between messages to reduce ban risk.
     """
     contacts = []
 
     # 1) numbers pasted directly
     for n in _parse_numbers(numbers):
-        contacts.append({"phone": n, "name": ""})
+        clean = _clean_phone_cell(n)
+        if clean:
+            contacts.append({"phone": clean, "name": ""})
 
-    # 2) optional CSV
-    if contacts_csv:
-        raw = await contacts_csv.read()
-        if len(raw) > 5 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Contacts CSV must be ≤ 5MB")
+    # 2) optional Excel or CSV contacts file
+    uploaded = contacts_file or contacts_csv
+    if uploaded:
+        raw = await uploaded.read()
+        if len(raw) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Contacts file must be ≤ 10MB")
+        filename = uploaded.filename or "contacts.xlsx"
         try:
-            text = raw.decode("utf-8-sig")
-            reader = csv.DictReader(io.StringIO(text))
-            for row in reader:
-                phone = (row.get("phone") or row.get("Phone") or row.get("mobile") or "").strip()
-                name = (row.get("name") or row.get("Name") or "").strip()
-                if phone:
-                    contacts.append({"phone": phone, "name": name})
+            parsed = _parse_contacts_file_full(raw, filename, phone_col=phone_col, name_col=name_col)
+            contacts.extend(parsed["contacts"])
+        except HTTPException:
+            raise
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Could not parse CSV: {e}")
+            raise HTTPException(status_code=400, detail=f"Could not parse contacts spreadsheet: {e}")
 
     # de-duplicate on phone, preserve order
     seen = set()
@@ -472,7 +718,7 @@ async def wa_send_bulk(
     contacts = unique
 
     if not contacts:
-        raise HTTPException(status_code=400, detail="No valid phone numbers provided")
+        raise HTTPException(status_code=400, detail="No valid phone numbers provided in input or spreadsheet")
 
     payload = {"contacts": contacts, "message": message, "delayMs": WA_BULK_DELAY_MS}
     media = await _read_media(attachment)
@@ -489,7 +735,7 @@ async def wa_send_bulk(
                     recipient=c["phone"],
                     recipient_name=c.get("name", ""),
                     subject="Bulk Marketing Campaign",
-                    message_content=c.get("message") or message,
+                    message_content=c.get("message") or message.replace("{name}", c.get("name", "")),
                     status=status_str,
                     provider="baileys"
                 )
@@ -504,7 +750,7 @@ async def wa_send_bulk(
                     recipient=c["phone"],
                     recipient_name=c.get("name", ""),
                     subject="Bulk Marketing Campaign",
-                    message_content=c.get("message") or message,
+                    message_content=c.get("message") or message.replace("{name}", c.get("name", "")),
                     status="failed",
                     provider="baileys",
                     error_details=str(e)

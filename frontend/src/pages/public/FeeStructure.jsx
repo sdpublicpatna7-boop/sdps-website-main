@@ -136,18 +136,17 @@ export default function FeeStructure() {
 
   const feeUrl = settings?.fee_structure_pdf_url || "";
   const prospectusUrl = settings?.prospectus_pdf_url || "";
-  const currentYear = new Date().getFullYear();
-  const nextYearShort = (currentYear + 1).toString().slice(2);
+  const feeSession = settings?.fee_structure_session || "2027-28";
 
   return (
     <>
       {/* Page Header Banner */}
       <section className="bg-hero-grad py-16 relative overflow-hidden">
-        <div className="max-w-5xl mx-auto px-6 text-center relative z-10">
-          <div className="overline mb-3 inline-flex items-center gap-1.5 bg-brand-blue/10 text-brand-blue px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">
+        <div className="max-w-5xl mx-auto px-6 flex flex-col items-center text-center relative z-10">
+          <div className="mb-3 inline-flex items-center gap-1.5 bg-brand-blue/10 text-brand-blue px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-[0.18em]">
             <FileCheck className="w-3.5 h-3.5" /> Transparent & Affordable
           </div>
-          <h1 className="legacy-title brand-gradient-text">Fee Structure</h1>
+          <h1 className="legacy-title brand-gradient-text block w-full">Fee Structure</h1>
           <p className="mt-4 text-brand-ink/70 max-w-xl mx-auto text-sm sm:text-base leading-relaxed">
             S.D. Public School provides accessible quality education. Download or view our official fee schedule below.
           </p>
@@ -160,8 +159,8 @@ export default function FeeStructure() {
         <div className="space-y-6">
           <div>
             <div className="overline mb-1">Day Scholar Fee Structure</div>
-            <h2 className="section-title mb-4">Fee Structure {currentYear}-{nextYearShort}</h2>
-            <PdfEmbed url={feeUrl} title={`SDPS Fee Structure ${currentYear}-${nextYearShort}`} height="750px" isLoading={loading} />
+            <h2 className="section-title mb-4">Fee Structure {feeSession}</h2>
+            <PdfEmbed url={feeUrl} title={`SDPS Fee Structure ${feeSession}`} height="750px" isLoading={loading} />
           </div>
 
           {/* Prospectus document embed */}

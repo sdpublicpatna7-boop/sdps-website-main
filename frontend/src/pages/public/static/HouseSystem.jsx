@@ -56,14 +56,15 @@ export function HouseSystem() {
           {houses.map((h, i) => (
             <div key={i} className={`bg-white rounded-3xl border ${h.border} overflow-hidden shadow-sm grid md:grid-cols-3 gap-0`}>
               {/* Image */}
-              <div className="md:col-span-1 relative">
-                <div className={`absolute inset-0 bg-gradient-to-br ${h.color} opacity-90`} />
-                <img src={h.img} alt={h.name} className="w-full h-full object-cover mix-blend-overlay opacity-40 absolute inset-0"
+              <div className="md:col-span-1 relative overflow-hidden">
+                <div className={`absolute inset-0 bg-gradient-to-br ${h.color}`} />
+                <img src={h.img} alt={h.name} className="w-full h-full object-contain object-center p-3 mix-blend-multiply opacity-40 absolute inset-0 pointer-events-none select-none"
                   onError={e => e.target.style.display = "none"} />
-                <div className="relative p-8 flex flex-col justify-end h-full min-h-[200px] text-white">
-                  <div className="text-xs uppercase tracking-widest opacity-80 mb-1">{h.army}</div>
-                  <h3 className="font-legacy text-3xl leading-tight">{h.name}</h3>
-                  <p className="italic text-sm opacity-90 mt-2">"{h.motto}"</p>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-black/10 to-transparent pointer-events-none" />
+                <div className="relative p-7 flex flex-col justify-end h-full min-h-[240px] text-white">
+                  <div className="text-xs uppercase tracking-widest opacity-85 mb-1 drop-shadow-sm">{h.army}</div>
+                  <h3 className="font-legacy text-3xl leading-tight drop-shadow-sm">{h.name}</h3>
+                  <p className="italic text-sm opacity-95 mt-2 drop-shadow-sm">"{h.motto}"</p>
                 </div>
               </div>
               {/* Content */}

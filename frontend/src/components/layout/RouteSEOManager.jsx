@@ -99,7 +99,7 @@ const ROUTE_META_MAP = {
     keywords: "online school admission form patna, sdps application form"
   },
   "/fee-structure": {
-    title: "Fee Structure 2026-27 | S.D. Public School Patna",
+    title: "Fee Structure 2027-28 | S.D. Public School Patna",
     desc: "Transparent and affordable fee structure for Playgroup, Nursery, LKG, UKG, and Classes 1 to 8 at S.D. Public School Patna.",
     keywords: "school fee structure patna, sd public school fees"
   },

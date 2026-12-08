@@ -15,7 +15,6 @@ export function Hostel() {
   }, []);
 
   const foodMenuUrl = siteSettings?.hostel_food_menu_pdf_url || "";
-  const checklistUrl = siteSettings?.hostel_checklist_pdf_url || "";
 
   const schedule = [
     { time: "5:30 AM", activity: "Wake Up Call" },
@@ -163,19 +162,8 @@ export function Hostel() {
         </div>
       </section>
 
-      {/* Student Checklist Embed */}
-      {checklistUrl && (
-        <section className="py-14 bg-white">
-          <div className="max-w-6xl mx-auto px-6">
-            <div className="overline mb-3 text-center">What to Bring</div>
-            <h2 className="section-title text-center mb-8">Student Checklist</h2>
-            <DocEmbed url={checklistUrl} title="Hostel Student Checklist" height="560px" />
-          </div>
-        </section>
-      )}
-
       {/* Gallery */}
-      <section className="py-14 bg-brand-paper">
+      <section className="py-14 bg-white">
         <div className="max-w-6xl mx-auto px-6">
           <div className="overline mb-3 text-center">Life at the Hostel</div>
           <h2 className="section-title text-center mb-8">Hostel Gallery</h2>
